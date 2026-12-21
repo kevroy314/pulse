@@ -1,0 +1,21 @@
+# Signing material: never commit. The keystore lives in ~/.config/pulse/.
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+
+# Build products
+.gradle/
+build/
+app/build/
+dist/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+__pycache__/
+*.pyc
+BRIEF.md
