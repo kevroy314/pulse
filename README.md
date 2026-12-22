@@ -9,6 +9,12 @@ turned off for it.
 
 <img src="docs/screenshot.png" alt="Pulse measuring 77 BPM: a red glowing heart shows the camera view, with a live pulse trace below" width="320">
 
+## Install
+
+Download the latest `.apk` from [Releases](https://github.com/kevroy314/pulse/releases) on your
+Android phone (8.0 or newer) and open it. The first time, Android asks you to allow installs from
+your browser. Updates install over the top and keep your history.
+
 ## How to use it
 
 1. Tap Start. The flashlight comes on.
@@ -116,3 +122,9 @@ Name it with the reference heart rate (from a watch or chest strap) after the la
 test `realRecordingsMatchTheirReference` replays every recording there and fails if the app's
 answer is more than 5 BPM off. `simulated_emulator-72.csv` is a synthetic one saved from the
 emulator, there to prove the export and replay path.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). Use it, change it and share it for anything except
+commercial purposes. Because of that one limit it is source-available rather than open source in
+the strict sense.
