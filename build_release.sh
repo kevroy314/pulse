@@ -57,7 +57,7 @@ elif ! git diff --quiet HEAD -- || [ -n "$(git log origin/main..HEAD --oneline 2
 elif gh release view "v$VERSION_NAME" >/dev/null 2>&1; then
     echo "GitHub release v$VERSION_NAME already exists: bump the version for a new one"
 else
-    gh release create "v$VERSION_NAME" "$OUT#Pulse-$VERSION_NAME.apk" \
+    gh release create "v$VERSION_NAME" "$OUT" \
         --target "$(git rev-parse HEAD)" \
         --title "Pulse $VERSION_NAME" \
         --notes "${RELEASE_NOTES:-}"$'\n\n'"$INSTALL_NOTE"
