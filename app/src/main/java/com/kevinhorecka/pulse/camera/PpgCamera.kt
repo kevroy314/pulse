@@ -1,6 +1,8 @@
 package com.kevinhorecka.pulse.camera
 
 import android.content.Context
+import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.util.Log
@@ -8,9 +10,11 @@ import android.util.Range
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -49,6 +53,10 @@ class PpgCamera(
     private val onCaps: (CameraCaps) -> Unit,
     private val onFrame: (timestampNanos: Long, stats: FrameStats) -> Unit,
     private val onThumbnail: (Thumbnail) -> Unit = {},
+    /** Which rear camera to use ([CameraOption.key]); null means the phone's default. */
+    private val preferredKey: String? = null,
+    /** The rear cameras found, and the one actually in use. */
+    private val onCameras: (options: List<CameraOption>, active: CameraOption?) -> Unit = { _, _ -> },
 ) {
     private var executor: ExecutorService? = null
     private var provider: ProcessCameraProvider? = null
@@ -56,15 +64,21 @@ class PpgCamera(
     private var analysis: ImageAnalysis? = null
     private var caps = CameraCaps(false, false, null)
     private var locked: Boolean? = null
+    private var wantLock = false
+    private var stopped = false
 
     fun start() {
         val exec = Executors.newSingleThreadExecutor().also { executor = it }
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
+            if (stopped) return@addListener
             try {
                 val p = future.get()
                 provider = p
-                val a = ImageAnalysis.Builder()
+                val options = listCameras(p)
+                val chosen = options.firstOrNull { it.key == preferredKey } ?: options.firstOrNull()
+                onCameras(options, chosen)
+                val builder = ImageAnalysis.Builder()
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
@@ -74,11 +88,18 @@ class PpgCamera(
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                    .build()
+                if (chosen?.physicalId != null && Build.VERSION.SDK_INT >= 28) {
+                    Camera2Interop.Extender(builder).setPhysicalCameraId(chosen.physicalId)
+                }
+                val a = builder.build()
                 a.setAnalyzer(exec) { image -> analyze(image) }
                 analysis = a
                 p.unbindAll()
-                val cam = p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, a)
+                val selector = if (chosen == null) CameraSelector.DEFAULT_BACK_CAMERA else
+                    CameraSelector.Builder()
+                        .addCameraFilter { infos -> infos.filter { idOf(it) == chosen.logicalId } }
+                        .build()
+                val cam = p.bindToLifecycle(lifecycleOwner, selector, a)
                 camera = cam
                 configure(cam)
             } catch (e: Exception) {
@@ -87,6 +108,36 @@ class PpgCamera(
             }
         }, ContextCompat.getMainExecutor(context))
     }
+
+    private fun idOf(info: CameraInfo): String = Camera2CameraInfo.from(info).cameraId
+
+    /** Every rear camera, then each separate lens behind it where the phone exposes them. */
+    private fun listCameras(p: ProcessCameraProvider): List<CameraOption> {
+        val manager = context.getSystemService(CameraManager::class.java)
+        val out = ArrayList<CameraOption>()
+        for (info in p.availableCameraInfos) {
+            if (info.lensFacing != CameraSelector.LENS_FACING_BACK) continue
+            val id = idOf(info)
+            try {
+                val ch = manager.getCameraCharacteristics(id)
+                out += CameraOption(id, null, equivalent(ch))
+                if (Build.VERSION.SDK_INT >= 28) {
+                    for (phys in ch.physicalCameraIds.sorted()) {
+                        out += CameraOption(id, phys, equivalent(manager.getCameraCharacteristics(phys)))
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "could not read camera $id", e)
+                out += CameraOption(id, null, null)
+            }
+        }
+        return out
+    }
+
+    private fun equivalent(ch: CameraCharacteristics): Double? = CameraOption.equivalentFocal(
+        ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull(),
+        ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width,
+    )
 
     private fun configure(cam: Camera) {
         val info = Camera2CameraInfo.from(cam.cameraInfo)
@@ -107,11 +158,12 @@ class PpgCamera(
         }
         if (hasTorch) cam.cameraControl.enableTorch(true)
         locked = null
-        setExposureLock(false)
+        setExposureLock(wantLock)
     }
 
     /** Hold exposure and white balance (true) or let the camera adjust again (false). */
     fun setExposureLock(lock: Boolean) {
+        wantLock = lock
         val cam = camera ?: return
         if (locked == lock) return
         locked = lock
@@ -149,6 +201,7 @@ class PpgCamera(
     }
 
     fun stop() {
+        stopped = true
         try {
             camera?.cameraControl?.enableTorch(false)
         } catch (_: Exception) {

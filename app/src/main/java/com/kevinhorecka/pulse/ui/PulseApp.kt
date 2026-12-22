@@ -128,6 +128,9 @@ private fun MeasureScreen(vm: PulseViewModel) {
     val snap by vm.snapshot.collectAsState()
     val caps by vm.caps.collectAsState()
     val thumbnail by vm.thumbnail.collectAsState()
+    val cameras by vm.cameras.collectAsState()
+    val activeCamera by vm.activeCamera.collectAsState()
+    val cameraKey by vm.cameraKey.collectAsState()
     var denied by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -140,7 +143,7 @@ private fun MeasureScreen(vm: PulseViewModel) {
         if (granted) vm.start(Source.Camera) else permission.launch(Manifest.permission.CAMERA)
     }
 
-    if (running == Source.Camera) CameraBinding(vm, snap.lockExposure)
+    if (running == Source.Camera) CameraBinding(vm, snap.lockExposure, cameraKey)
     val view = LocalView.current
     SideEffect { view.keepScreenOn = running != null }
 
@@ -155,11 +158,21 @@ private fun MeasureScreen(vm: PulseViewModel) {
 
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            HeartWindow(
-                thumbnail,
-                fingerPresent = running != null && snap.fingerPresent,
-                modifier = Modifier.size(width = 120.dp, height = 110.dp),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp)) {
+                HeartWindow(
+                    thumbnail,
+                    fingerPresent = running != null && snap.fingerPresent,
+                    modifier = Modifier.size(width = 120.dp, height = 110.dp),
+                )
+                if (cameras.size > 1 && running != Source.Simulated) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        activeCamera?.label ?: "",
+                        color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1,
+                    )
+                    TextButton(onClick = { vm.nextCamera() }) { Text("Switch lens", fontSize = 13.sp) }
+                }
+            }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     snap.bpm?.toString() ?: "--",
@@ -226,15 +239,18 @@ private fun MeasureScreen(vm: PulseViewModel) {
 }
 
 @Composable
-private fun CameraBinding(vm: PulseViewModel, lockExposure: Boolean) {
+private fun CameraBinding(vm: PulseViewModel, lockExposure: Boolean, cameraKey: String?) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val camera = remember { PpgCamera(context, owner, vm::onCaps, vm::onFrame, vm::onThumbnail) }
+    // A new camera key means a new PpgCamera: the old one is released and the new one started.
+    val camera = remember(cameraKey) {
+        PpgCamera(context, owner, vm::onCaps, vm::onFrame, vm::onThumbnail, cameraKey, vm::onCameras)
+    }
     DisposableEffect(camera) {
         camera.start()
         onDispose { camera.stop() }
     }
-    LaunchedEffect(lockExposure) { camera.setExposureLock(lockExposure) }
+    LaunchedEffect(camera, lockExposure) { camera.setExposureLock(lockExposure) }
 }
 
 private fun statusText(running: Boolean, s: SessionSnapshot, denied: Boolean): String = when {

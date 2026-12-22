@@ -269,4 +269,19 @@ class HeartRateTest {
         assertEquals(70, gray(0, 3))
         assertEquals(30, gray(1, 3))
     }
+
+    @Test
+    fun cameraOptionsAreLabeledAndCycle() {
+        val main = com.kevinhorecka.pulse.camera.CameraOption("0", null, null)
+        val wide = com.kevinhorecka.pulse.camera.CameraOption(
+            "0", "2", com.kevinhorecka.pulse.camera.CameraOption.equivalentFocal(2.2f, 6.4f),
+        )
+        assertEquals("0/2", wide.key)
+        assertEquals("Lens 2 (ultra-wide 12 mm)", wide.label)
+        val all = listOf(main, wide)
+        assertEquals(wide, com.kevinhorecka.pulse.camera.CameraOption.next(all, "0"))
+        assertEquals(main, com.kevinhorecka.pulse.camera.CameraOption.next(all, "0/2"))
+        // A remembered camera that no longer exists starts from the first one.
+        assertEquals(main, com.kevinhorecka.pulse.camera.CameraOption.next(all, "9"))
+    }
 }

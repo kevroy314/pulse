@@ -12,7 +12,9 @@ turned off for it.
 1. Tap Start. The flashlight comes on.
 2. Rest a fingertip over the camera lens and the flash together. The heart-shaped window shows
    what the camera sees, live. When the fingertip is placed well, the heart glows an even red
-   and its outline turns green. Don't press hard, since that squeezes the blood out of the
+   and its outline turns green. If your phone has more than one rear lens, a "Switch lens"
+   button sits under the heart. Use it until the heart glows, since the lens the phone picks by
+   default isn't always the one next to the flash. The choice is remembered. Don't press hard, since that squeezes the blood out of the
    fingertip and flattens the signal.
 3. Keep still. It takes a couple of seconds to settle the camera, then a few more before a
    number appears. A number only shows once the signal has been steady for a while.

@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kevinhorecka.pulse.camera.CameraCaps
+import com.kevinhorecka.pulse.camera.CameraOption
 import com.kevinhorecka.pulse.data.HistoryStore
 import com.kevinhorecka.pulse.data.Reading
 import com.kevinhorecka.pulse.dsp.FrameStats
@@ -50,6 +51,18 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
     private val _thumbnail = MutableStateFlow<Thumbnail?>(null)
     val thumbnail: StateFlow<Thumbnail?> = _thumbnail.asStateFlow()
 
+    private val prefs = app.getSharedPreferences("pulse", android.content.Context.MODE_PRIVATE)
+
+    /** The rear camera chosen with "Switch lens", remembered between launches. */
+    private val _cameraKey = MutableStateFlow(prefs.getString(KEY_CAMERA, null))
+    val cameraKey: StateFlow<String?> = _cameraKey.asStateFlow()
+
+    /** Rear cameras found the last time the camera started, and the one in use. */
+    private val _cameras = MutableStateFlow<List<CameraOption>>(emptyList())
+    val cameras: StateFlow<List<CameraOption>> = _cameras.asStateFlow()
+    private val _activeCamera = MutableStateFlow<CameraOption?>(null)
+    val activeCamera: StateFlow<CameraOption?> = _activeCamera.asStateFlow()
+
     private val _result = MutableStateFlow<MeasurementResult?>(null)
     val result: StateFlow<MeasurementResult?> = _result.asStateFlow()
 
@@ -83,6 +96,19 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
     /** Called from the camera thread for every frame. */
     fun onThumbnail(thumb: Thumbnail) {
         if (_running.value != null) _thumbnail.value = thumb
+    }
+
+    fun onCameras(options: List<CameraOption>, active: CameraOption?) {
+        _cameras.value = options
+        _activeCamera.value = active
+    }
+
+    /** Move to the next rear camera. While measuring, the camera restarts on it. */
+    fun nextCamera() {
+        val next = CameraOption.next(_cameras.value, _activeCamera.value?.key ?: _cameraKey.value) ?: return
+        _activeCamera.value = next
+        _cameraKey.value = next.key
+        prefs.edit().putString(KEY_CAMERA, next.key).apply()
     }
 
     fun onCaps(caps: CameraCaps) {
@@ -168,5 +194,6 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val TARGET_SECONDS = 30.0
+        private const val KEY_CAMERA = "camera"
     }
 }
