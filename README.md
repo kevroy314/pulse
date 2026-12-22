@@ -7,7 +7,7 @@ No ads, no accounts, no analytics, and no network permission at all. The only pe
 for is the camera. Readings stay in the app's private storage, and Android cloud backup is
 turned off for it.
 
-<img src="docs/screenshot.png" alt="Pulse measuring 77 BPM: a red glowing heart shows the camera view, with a live pulse trace below" width="320">
+![Pulse measuring 77 BPM: a red glowing heart shows the camera view, with a live pulse trace below](docs/screenshot-small.png)
 
 ## Install
 

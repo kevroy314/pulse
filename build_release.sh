@@ -50,7 +50,7 @@ fi
 # A GitHub release with the APK attached, so anyone can install it from the repo.
 # Only from a commit that is already on GitHub, so the release matches public code.
 INSTALL_NOTE="Install: open this page on your Android phone, download the .apk under Assets and open it. Android will ask you to allow installs from your browser the first time."
-SCREENSHOT='<img src="https://raw.githubusercontent.com/kevroy314/pulse/main/docs/screenshot.png" alt="Pulse measuring a heart rate" width="320">'
+SCREENSHOT='![Pulse measuring a heart rate](https://raw.githubusercontent.com/kevroy314/pulse/main/docs/screenshot-small.png)'
 if [ "${GITHUB_RELEASE:-1}" = "0" ]; then
     echo "GitHub release skipped (GITHUB_RELEASE=0)"
 elif ! git diff --quiet HEAD -- || [ -n "$(git log origin/main..HEAD --oneline 2>/dev/null)" ]; then
