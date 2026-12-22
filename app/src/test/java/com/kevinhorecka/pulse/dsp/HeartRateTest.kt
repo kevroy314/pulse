@@ -233,4 +233,40 @@ class HeartRateTest {
             assertTrue("${f.name}: ${r.bpm} vs $reference", abs(r.bpm!! - reference) <= 5)
         }
     }
+
+    @Test
+    fun liveTraceFollowsThePulseFrameByFrame() {
+        val trace = LiveTrace(fs = 30.0, seconds = 5.0)
+        // A steady fingertip shows a flat line straight away: no start-up jump.
+        repeat(10) { trace.push(190.0, true) }
+        assertTrue(trace.values().all { abs(it) < 1e-6 })
+        // 1.2 Hz, amplitude 1: brightness dips at each beat, which the trace draws as a peak.
+        for (i in 0 until 300) trace.push(190.0 - kotlin.math.sin(2 * Math.PI * 1.2 * i / 30.0), true)
+        val v = trace.values()
+        assertEquals(150, v.size)
+        val amp = v.maxOf { abs(it) }
+        assertTrue("amplitude $amp", amp in 0.7f..1.3f)
+        // One point per frame: the newest point reflects the newest sample.
+        trace.push(190.0, false)
+        assertEquals(150, trace.values().size)
+        assertFalse(trace.fingerFlags().last())
+    }
+
+    @Test
+    fun thumbnailIsTurnedUpright() {
+        // A 4x2 sensor frame, gray, whose brightness is 10 * (x + 4y). Chroma is neutral.
+        val w = 4
+        val h = 2
+        val y = ByteBuffer.wrap(ByteArray(w * h) { i -> (10 * i).toByte() })
+        val uv = ByteBuffer.wrap(ByteArray(w * h) { 128.toByte() })
+        val t = YuvThumbnail.compute(w, h, y, w, 1, uv, uv, w, 1, rotationDegrees = 90, outWidth = 2)
+        assertEquals(2, t.width)
+        assertEquals(4, t.height)
+        fun gray(x: Int, yy: Int) = t.pixels[yy * t.width + x] and 0xFF
+        // Turned clockwise, the sensor's bottom-left corner (x 0, y 1) ends up top-left.
+        assertEquals(40, gray(0, 0))
+        assertEquals(0, gray(1, 0))
+        assertEquals(70, gray(0, 3))
+        assertEquals(30, gray(1, 3))
+    }
 }

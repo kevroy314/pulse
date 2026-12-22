@@ -20,7 +20,9 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.kevinhorecka.pulse.dsp.FrameStats
+import com.kevinhorecka.pulse.dsp.Thumbnail
 import com.kevinhorecka.pulse.dsp.YuvStats
+import com.kevinhorecka.pulse.dsp.YuvThumbnail
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -34,7 +36,8 @@ data class CameraCaps(
 /**
  * The rear camera with its torch on, delivering a color summary of every frame.
  *
- * No preview: the lens is under a fingertip, so there is nothing to look at. Frames are
+ * There is no separate preview stream. Instead each analyzed frame is also shrunk to a
+ * tiny picture ([onThumbnail]) so the screen can show where the fingertip sits. Frames are
  * small (about 320x240) because only the average color matters. When asked, it locks
  * auto-exposure and white balance, so the camera stops "correcting" the very brightness
  * changes that are the pulse.
@@ -45,6 +48,7 @@ class PpgCamera(
     private val lifecycleOwner: LifecycleOwner,
     private val onCaps: (CameraCaps) -> Unit,
     private val onFrame: (timestampNanos: Long, stats: FrameStats) -> Unit,
+    private val onThumbnail: (Thumbnail) -> Unit = {},
 ) {
     private var executor: ExecutorService? = null
     private var provider: ProcessCameraProvider? = null
@@ -129,6 +133,14 @@ class PpgCamera(
                 planes[1].buffer, planes[2].buffer, planes[1].rowStride, planes[1].pixelStride,
             )
             onFrame(image.imageInfo.timestamp, stats)
+            onThumbnail(
+                YuvThumbnail.compute(
+                    image.width, image.height,
+                    planes[0].buffer, planes[0].rowStride, planes[0].pixelStride,
+                    planes[1].buffer, planes[2].buffer, planes[1].rowStride, planes[1].pixelStride,
+                    image.imageInfo.rotationDegrees,
+                )
+            )
         } catch (e: Exception) {
             Log.w(TAG, "frame skipped", e)
         } finally {

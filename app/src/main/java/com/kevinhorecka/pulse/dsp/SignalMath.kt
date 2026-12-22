@@ -158,6 +158,26 @@ class Biquad private constructor(
         return y
     }
 
+    /** The same filter, one sample at a time, for drawing a live trace. */
+    inner class Stream {
+        private var z1 = 0.0
+        private var z2 = 0.0
+
+        /** Set the state as if [x] had been the input forever, so there is no start-up jump. */
+        fun prime(x: Double) {
+            val out = x * (b0 + b1 + b2) / (1 + a1 + a2)
+            z2 = b2 * x - a2 * out
+            z1 = out - b0 * x
+        }
+
+        fun next(x: Double): Double {
+            val out = b0 * x + z1
+            z1 = b1 * x - a1 * out + z2
+            z2 = b2 * x - a2 * out
+            return out
+        }
+    }
+
     companion object {
         private const val Q = 0.7071067811865476 // Butterworth
 

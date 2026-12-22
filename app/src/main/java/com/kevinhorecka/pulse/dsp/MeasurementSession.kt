@@ -42,6 +42,12 @@ data class SessionSnapshot(
     val clipped: Boolean,
     val stats: FrameStats?,
     val result: MeasurementResult?,
+    /** The last few seconds, one point per frame, for drawing. See [LiveTrace]. */
+    val live: FloatArray = FloatArray(0),
+    /** Whether a fingertip was detected at each point of [live]. */
+    val liveFinger: BooleanArray = BooleanArray(0),
+    /** How many points [live] holds once full, so a short trace can be drawn at the right. */
+    val liveCapacity: Int = 0,
 ) {
     companion object {
         fun idle(target: Double) = SessionSnapshot(
@@ -75,6 +81,7 @@ class MeasurementSession(
     private val times = ArrayList<Double>()
     private val reds = ArrayList<Double>()
     val raw = ArrayList<RawSample>()
+    private val trace = LiveTrace(estimator.fs)
 
     private var startTime = Double.NaN
     private var lastTime = Double.NaN
@@ -102,6 +109,7 @@ class MeasurementSession(
 
         val finger = detector.update(stats)
         if (keepRaw && raw.size < 30 * 60 * 5) raw.add(RawSample(t - startTime, stats, finger))
+        trace.push(stats.r, finger)
 
         if (!finger) {
             fingerSince = Double.NaN
@@ -228,6 +236,9 @@ class MeasurementSession(
             clipped = stats.redClipped > 0.5,
             stats = stats,
             result = result,
+            live = trace.values(),
+            liveFinger = trace.fingerFlags(),
+            liveCapacity = trace.capacity,
         )
     }
 

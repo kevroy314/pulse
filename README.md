@@ -10,14 +10,20 @@ turned off for it.
 ## How to use it
 
 1. Tap Start. The flashlight comes on.
-2. Rest a fingertip over the camera lens and the flash together. Don't press hard, since that
-   squeezes the blood out of the fingertip and flattens the signal.
+2. Rest a fingertip over the camera lens and the flash together. The heart-shaped window shows
+   what the camera sees, live. When the fingertip is placed well, the heart glows an even red
+   and its outline turns green. Don't press hard, since that squeezes the blood out of the
+   fingertip and flattens the signal.
 3. Keep still. It takes a couple of seconds to settle the camera, then a few more before a
    number appears. A number only shows once the signal has been steady for a while.
 4. After 30 seconds of signal (or when you tap Stop) you get the result, a signal-quality
    score, and the option to tag and save it.
 
 Lifting your finger pauses the measurement. Put it back and it carries on.
+
+The trace under the number moves with every camera frame, so you can see straight away whether
+a fingertip position gives a clean pulse. It is gray while no fingertip is detected. It is only
+a picture: the heart rate itself is worked out separately from 8-second windows of signal.
 
 ## Accuracy
 

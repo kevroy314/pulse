@@ -14,6 +14,7 @@ import com.kevinhorecka.pulse.dsp.MeasurementSession
 import com.kevinhorecka.pulse.dsp.Phase
 import com.kevinhorecka.pulse.dsp.SessionSnapshot
 import com.kevinhorecka.pulse.dsp.SyntheticPpg
+import com.kevinhorecka.pulse.dsp.Thumbnail
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,10 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
     private val _caps = MutableStateFlow<CameraCaps?>(null)
     val caps: StateFlow<CameraCaps?> = _caps.asStateFlow()
 
+    /** The latest tiny camera picture, for the heart-shaped window. Null when not running. */
+    private val _thumbnail = MutableStateFlow<Thumbnail?>(null)
+    val thumbnail: StateFlow<Thumbnail?> = _thumbnail.asStateFlow()
+
     private val _result = MutableStateFlow<MeasurementResult?>(null)
     val result: StateFlow<MeasurementResult?> = _result.asStateFlow()
 
@@ -75,6 +80,11 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
         if (snap.phase == Phase.Done) main.post { finish() }
     }
 
+    /** Called from the camera thread for every frame. */
+    fun onThumbnail(thumb: Thumbnail) {
+        if (_running.value != null) _thumbnail.value = thumb
+    }
+
     fun onCaps(caps: CameraCaps) {
         _caps.value = caps
     }
@@ -84,6 +94,7 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
         val s = synchronized(lock) { session.also { session = null } } ?: return
         simJob?.cancel()
         _running.value = null
+        _thumbnail.value = null
         _result.value = s.stop()
         finishedSession = s
         _screen.value = Screen.Result
@@ -94,6 +105,7 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
         synchronized(lock) { session = null }
         simJob?.cancel()
         _running.value = null
+        _thumbnail.value = null
         _snapshot.value = SessionSnapshot.idle(TARGET_SECONDS)
     }
 
@@ -140,7 +152,11 @@ class PulseViewModel(app: Application) : AndroidViewModel(app) {
             val t0 = System.nanoTime()
             while (true) {
                 val t = (System.nanoTime() - t0) / 1e9
-                onFrame(t, if (t < 1.5) gen.roomFrame() else gen.fingerFrame(t))
+                val frame = if (t < 1.5) gen.roomFrame() else gen.fingerFrame(t)
+                onFrame(t, frame)
+                // Exaggerate the pulse so the simulated window visibly throbs.
+                val r = if (t < 1.5) frame.r else 190 + (frame.r - 190) * 8
+                onThumbnail(Thumbnail.solid(r, frame.g, frame.b))
                 delay(33)
             }
         }

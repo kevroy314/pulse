@@ -52,6 +52,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -72,6 +82,7 @@ import com.kevinhorecka.pulse.data.Reading
 import com.kevinhorecka.pulse.dsp.MeasurementResult
 import com.kevinhorecka.pulse.dsp.Phase
 import com.kevinhorecka.pulse.dsp.SessionSnapshot
+import com.kevinhorecka.pulse.dsp.Thumbnail
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,6 +127,7 @@ private fun MeasureScreen(vm: PulseViewModel) {
     val running by vm.running.collectAsState()
     val snap by vm.snapshot.collectAsState()
     val caps by vm.caps.collectAsState()
+    val thumbnail by vm.thumbnail.collectAsState()
     var denied by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -141,21 +153,30 @@ private fun MeasureScreen(vm: PulseViewModel) {
             TextButton(onClick = { vm.show(Screen.History) }, enabled = running == null) { Text("History") }
         }
 
-        Spacer(Modifier.height(24.dp))
-        Text(
-            snap.bpm?.toString() ?: "--",
-            fontSize = 96.sp,
-            fontWeight = FontWeight.Light,
-            color = if (snap.bpm != null) MaterialTheme.colorScheme.onSurface else Muted,
-        )
-        Text("BPM", color = Muted, fontSize = 14.sp)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            HeartWindow(
+                thumbnail,
+                fingerPresent = running != null && snap.fingerPresent,
+                modifier = Modifier.size(width = 120.dp, height = 110.dp),
+            )
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    snap.bpm?.toString() ?: "--",
+                    fontSize = 96.sp,
+                    fontWeight = FontWeight.Light,
+                    color = if (snap.bpm != null) MaterialTheme.colorScheme.onSurface else Muted,
+                )
+                Text("BPM", color = Muted, fontSize = 14.sp)
+            }
+        }
 
         Spacer(Modifier.height(16.dp))
         Text(
             statusText(running != null, snap, denied),
             textAlign = TextAlign.Center,
             fontSize = 16.sp,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(72.dp),
         )
 
         Spacer(Modifier.height(8.dp))
@@ -208,7 +229,7 @@ private fun MeasureScreen(vm: PulseViewModel) {
 private fun CameraBinding(vm: PulseViewModel, lockExposure: Boolean) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val camera = remember { PpgCamera(context, owner, vm::onCaps, vm::onFrame) }
+    val camera = remember { PpgCamera(context, owner, vm::onCaps, vm::onFrame, vm::onThumbnail) }
     DisposableEffect(camera) {
         camera.start()
         onDispose { camera.stop() }
@@ -219,7 +240,7 @@ private fun CameraBinding(vm: PulseViewModel, lockExposure: Boolean) {
 private fun statusText(running: Boolean, s: SessionSnapshot, denied: Boolean): String = when {
     denied -> "Pulse needs the camera to see the light through your fingertip. Allow it in Settings."
     !running -> "Rest a fingertip lightly over the rear camera and flash, then tap Start."
-    s.phase == Phase.NoFinger -> "Cover the camera and flash with a fingertip. Rest it lightly, without pressing."
+    s.phase == Phase.NoFinger -> "Cover the camera and flash until the heart glows evenly red. Rest your fingertip lightly, without pressing."
     s.phase == Phase.Settling -> "Hold still. Adjusting the camera…"
     s.clipped -> "Too bright. Ease off the pressure a little."
     s.bpm == null -> "Reading your pulse. Keep still…"
@@ -247,22 +268,97 @@ private fun qualityLabel(c: Double): Pair<String, Color> = when {
     else -> "poor" to Accent
 }
 
+/**
+ * The live trace: one new point per camera frame, newest on the right. Gray where no
+ * fingertip was detected, red where it was.
+ */
 @Composable
 private fun Waveform(s: SessionSnapshot, modifier: Modifier) {
     Canvas(modifier.background(Card, RoundedCornerShape(12.dp)).padding(8.dp)) {
-        val w = s.waveform
+        val w = s.live
         val mid = size.height / 2
         if (w.size < 2) {
             drawLine(Muted.copy(alpha = 0.4f), Offset(0f, mid), Offset(size.width, mid), strokeWidth = 2f)
             return@Canvas
         }
-        val max = (w.maxOf { kotlin.math.abs(it) }).coerceAtLeast(1f)
-        val dx = size.width / (w.size - 1)
-        fun y(v: Float) = mid - v / max * (size.height / 2) * 0.9f
-        val path = Path()
-        w.forEachIndexed { i, v -> if (i == 0) path.moveTo(0f, y(v)) else path.lineTo(i * dx, y(v)) }
-        drawPath(path, Accent, style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        for (p in s.peaks) if (p in w.indices) drawCircle(Color.White, 6f, Offset(p * dx, y(w[p])))
+        // Scale to the most recent 2.5 s so the trace recovers quickly after a jolt.
+        // The floor keeps sensor noise from being blown up into fake beats.
+        var max = 0.15f
+        for (i in (w.size - 75).coerceAtLeast(0) until w.size) max = maxOf(max, kotlin.math.abs(w[i]))
+        val capacity = s.liveCapacity.coerceAtLeast(w.size)
+        val dx = size.width / (capacity - 1)
+        val x0 = size.width - (w.size - 1) * dx
+        fun y(v: Float) = mid - (v / (max * 1.15f)).coerceIn(-1f, 1f) * (size.height / 2)
+        val stroke = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        var start = 0
+        while (start < w.size - 1) {
+            val on = s.liveFinger[start]
+            var end = start
+            while (end < w.size - 1 && s.liveFinger[end + 1] == on) end++
+            val path = Path()
+            path.moveTo(x0 + start * dx, y(w[start]))
+            for (i in start + 1..(end + 1).coerceAtMost(w.size - 1)) path.lineTo(x0 + i * dx, y(w[i]))
+            drawPath(path, if (on) Accent else Muted.copy(alpha = 0.6f), style = stroke)
+            start = end + 1
+        }
+        drawCircle(if (s.liveFinger.last()) Accent else Muted, 6f, Offset(x0 + (w.size - 1) * dx, y(w.last())))
+    }
+}
+
+/** The outline of a heart, filling its box. Lobes at the top, point at the bottom. */
+private object HeartShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Generic(heartPath(size))
+}
+
+private fun heartPath(size: Size): Path {
+    // The Material "favorite" heart, whose bounds are x 2..22 and y 3..21.35, stretched to fit.
+    fun x(v: Float) = (v - 2f) / 20f * size.width
+    fun y(v: Float) = (v - 3f) / 18.35f * size.height
+    return Path().apply {
+        moveTo(x(12f), y(21.35f))
+        lineTo(x(10.55f), y(20.03f))
+        cubicTo(x(5.4f), y(15.36f), x(2f), y(12.28f), x(2f), y(8.5f))
+        cubicTo(x(2f), y(5.42f), x(4.42f), y(3f), x(7.5f), y(3f))
+        cubicTo(x(9.24f), y(3f), x(10.91f), y(3.81f), x(12f), y(5.09f))
+        cubicTo(x(13.09f), y(3.81f), x(14.76f), y(3f), x(16.5f), y(3f))
+        cubicTo(x(19.58f), y(3f), x(22f), y(5.42f), x(22f), y(8.5f))
+        cubicTo(x(22f), y(12.28f), x(18.6f), y(15.36f), x(13.45f), y(20.04f))
+        close()
+    }
+}
+
+/**
+ * What the camera sees right now, in a heart-shaped window. A well-placed fingertip turns
+ * it an even, glowing red. Dark patches or visible room mean the lens or flash is uncovered.
+ */
+@Composable
+private fun HeartWindow(thumb: Thumbnail?, fingerPresent: Boolean, modifier: Modifier) {
+    Box(modifier) {
+        val image = remember(thumb) {
+            thumb?.let {
+                android.graphics.Bitmap.createBitmap(it.pixels, it.width, it.height, android.graphics.Bitmap.Config.ARGB_8888)
+                    .asImageBitmap()
+            }
+        }
+        if (image != null) {
+            Image(
+                image,
+                contentDescription = "Live camera view",
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier.fillMaxSize().clip(HeartShape),
+            )
+        } else {
+            Box(Modifier.fillMaxSize().clip(HeartShape).background(Card))
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            drawPath(
+                heartPath(size),
+                if (fingerPresent) Color(0xFF46A758) else Muted.copy(alpha = 0.7f),
+                style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round),
+            )
+        }
     }
 }
 
