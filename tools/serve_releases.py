@@ -3,7 +3,7 @@
 
     serve_releases.py [--port 8817] [--bind 127.0.0.1] [--dir ~/.local/share/pulse/releases]
 
-Runs behind the home proxy, which handles Google sign-in. Read-only: GET and HEAD only.
+Runs behind the home proxy, which makes it public (no sign-in). Read-only: GET and HEAD only.
 """
 import argparse
 import functools
